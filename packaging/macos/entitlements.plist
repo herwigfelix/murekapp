@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Hardened Runtime ist Pflicht fuer die Notarisierung. murekapp braucht
+         darunter nur eine Ausnahme: ctypes/libffi (von wxPython und Python
+         selbst genutzt) legt ausfuehrbaren Speicher an. Chrome for Testing
+         laeuft als eigener Prozess mit Googles Signatur und braucht hier
+         nichts. -->
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+    <true/>
+</dict>
+</plist>

@@ -1,0 +1,7 @@
+build/
+dist/
+*.dmg
+compile.sh.dat
+__pycache__/
+*.pyc
+*.zip
