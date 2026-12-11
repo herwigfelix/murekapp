@@ -6,6 +6,7 @@ from __future__ import annotations
 import wx
 
 from .. import api
+from ..i18n import _
 from . import worker
 from .dialogs import AUDIO_FILES, KINDS, error, fmt_ms, labeled
 
@@ -15,22 +16,22 @@ class UploadsPanel(wx.Panel):
         super().__init__(parent)
         self.frame = frame
         s = wx.BoxSizer(wx.VERTICAL)
-        self.list = labeled(self, s, "&Hochgeladene Audiodateien:",
+        self.list = labeled(self, s, _("&Hochgeladene Audiodateien:"),
                             wx.ListBox(self), 1)
         row = wx.WrapSizer()
-        for label, fn in (("Datei &hochladen …", self.on_upload),
-                          ("Verwenden als …", self.on_use),
-                          ("&Umbenennen …", self.on_rename),
-                          ("&Löschen", self.on_delete),
-                          ("Aktualisieren", lambda e:
+        for label, fn in ((_("Datei &hochladen …"), self.on_upload),
+                          (_("Verwenden als …"), self.on_use),
+                          (_("&Umbenennen …"), self.on_rename),
+                          (_("&Löschen"), self.on_delete),
+                          (_("Aktualisieren"), lambda e:
                            self.frame.refresh_resources())):
             b = wx.Button(self, label=label)
             b.Bind(wx.EVT_BUTTON, fn)
             row.Add(b, 0, wx.ALL, 4)
         s.Add(row, 0, wx.ALL, 4)
-        s.Add(wx.StaticText(self, label="Erlaubt sind MP3, WAV und M4A. "
+        s.Add(wx.StaticText(self, label=_("Erlaubt sind MP3, WAV und M4A. "
                             "Mit dem Hochladen akzeptierst du Murekas "
-                            "Hinweise zu Uploads."), 0, wx.ALL, 8)
+                            "Hinweise zu Uploads.")), 0, wx.ALL, 8)
         self.SetSizer(s)
         self.list.Bind(wx.EVT_LISTBOX_DCLICK, self.on_use)
         self.list.Bind(wx.EVT_KEY_DOWN, self.on_key)
@@ -41,9 +42,9 @@ class UploadsPanel(wx.Panel):
 
     def show(self, resources):
         keep = self.list.GetSelection()
-        self.list.Set(["%s (%s)" % (r.get("title") or "ohne Titel",
+        self.list.Set(["%s (%s)" % (r.get("title") or _("ohne Titel"),
                                     fmt_ms(r.get("duration_milliseconds")))
-                       for r in resources] or ["(noch nichts hochgeladen)"])
+                       for r in resources] or [_("(noch nichts hochgeladen)")])
         if resources:
             self.list.SetSelection(min(max(keep, 0), len(resources) - 1))
 
@@ -52,7 +53,7 @@ class UploadsPanel(wx.Panel):
         res = self.frame.resources
         if 0 <= i < len(res):
             return res[i]
-        error(self, "Bitte erst eine Datei auswählen.")
+        error(self, _("Bitte erst eine Datei auswählen."))
         return None
 
     def on_key(self, evt):
@@ -67,7 +68,7 @@ class UploadsPanel(wx.Panel):
             evt.Skip()
 
     def on_upload(self, evt):
-        dlg = wx.FileDialog(self, "Audiodatei hochladen",
+        dlg = wx.FileDialog(self, _("Audiodatei hochladen"),
                             wildcard=AUDIO_FILES,
                             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST)
         if dlg.ShowModal() != wx.ID_OK:
@@ -75,22 +76,22 @@ class UploadsPanel(wx.Panel):
             return
         path = dlg.GetPath()
         dlg.Destroy()
-        self.frame.status("Lade hoch: %s …" % path.rsplit("/", 1)[-1])
+        self.frame.status(_("Lade hoch: %s …") % path.rsplit("/", 1)[-1])
 
         def done(r):
-            self.frame.status("Hochgeladen: %s" % r.get("title"))
+            self.frame.status(_("Hochgeladen: %s") % r.get("title"))
             self.frame.refresh_resources()
         worker.run(self.mureka.upload, done,
-                   lambda e: error(self, e, "Upload fehlgeschlagen"),
+                   lambda e: error(self, e, _("Upload fehlgeschlagen")),
                    path, api.CT_REFERENCE)
 
     def on_use(self, evt):
         r = self.selected()
         if not r:
             return
-        dlg = wx.SingleChoiceDialog(self, "Wofür soll „%s“ verwendet "
-                                    "werden?" % r.get("title"),
-                                    "Verwenden als", [k[0] for k in KINDS])
+        dlg = wx.SingleChoiceDialog(self, _("Wofür soll „%s“ verwendet "
+                                    "werden?") % r.get("title"),
+                                    _("Verwenden als"), [k[0] for k in KINDS])
         if dlg.ShowModal() != wx.ID_OK:
             dlg.Destroy()
             return
@@ -112,7 +113,7 @@ class UploadsPanel(wx.Panel):
         r = self.selected()
         if not r:
             return
-        dlg = wx.TextEntryDialog(self, "Neuer Name:", "Umbenennen",
+        dlg = wx.TextEntryDialog(self, _("Neuer Name:"), _("Umbenennen"),
                                  r.get("title") or "")
         if dlg.ShowModal() == wx.ID_OK and dlg.GetValue().strip():
             worker.run(self.mureka.rename_resource,
@@ -125,8 +126,8 @@ class UploadsPanel(wx.Panel):
         r = self.selected()
         if not r:
             return
-        if wx.MessageBox("„%s“ bei Mureka löschen?" % r.get("title"),
-                         "Löschen", wx.YES_NO | wx.NO_DEFAULT,
+        if wx.MessageBox(_("„%s“ bei Mureka löschen?") % r.get("title"),
+                         _("Löschen"), wx.YES_NO | wx.NO_DEFAULT,
                          self) != wx.YES:
             return
         worker.run(self.mureka.delete_resource,

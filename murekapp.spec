@@ -9,7 +9,7 @@ import re
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 ROOT = Path(SPECPATH)
 VERSION = re.search(r'__version__ = "(.*?)"',
@@ -19,6 +19,9 @@ a = Analysis(
     [str(ROOT / "murekapp_launcher.py")],
     pathex=[str(ROOT)],
     hiddenimports=collect_submodules("murekapp") + collect_submodules("mutagen"),
+    # wx-eigene Texte (Ja/Nein, Abbrechen, Systemmenü) auf Deutsch; Englisch
+    # ist in wx eingebaut
+    datas=collect_data_files("wx", includes=["locale/de/LC_MESSAGES/*.mo"]),
     excludes=["tkinter", "matplotlib", "numpy", "PIL", "IPython", "pytest"],
     noarchive=False,
 )
@@ -43,9 +46,10 @@ if sys.platform == "darwin":
             "CFBundleShortVersionString": VERSION,
             "CFBundleVersion": VERSION,
             "NSHighResolutionCapable": True,
-            # Systemdialoge (Sichern unter, Öffnen) auf Deutsch wie die App
-            "CFBundleDevelopmentRegion": "de",
-            "CFBundleLocalizations": ["de"],
+            # Systemdialoge (Sichern unter, Öffnen) in der Sprache der App;
+            # murekapp setzt AppleLanguages für app.murekapp (i18n.py)
+            "CFBundleDevelopmentRegion": "en",
+            "CFBundleLocalizations": ["de", "en"],
             "LSMinimumSystemVersion": "11.0",
         },
     )

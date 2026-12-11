@@ -8,7 +8,8 @@ import time
 
 import wx
 
-from .. import announce, api, chrome_install
+from .. import announce, api, chrome_install, i18n
+from ..i18n import _
 from ..browser import Browser
 from ..settings import Settings
 from . import worker
@@ -27,21 +28,21 @@ class LoginDialog(wx.Dialog):
     sobald Mureka den Nutzer als angemeldet meldet."""
 
     def __init__(self, parent):
-        super().__init__(parent, title="Bei Mureka anmelden")
+        super().__init__(parent, title=_("Bei Mureka anmelden"))
         s = wx.BoxSizer(wx.VERTICAL)
         self.text = wx.StaticText(self, label=(
-            "Chrome wird jetzt sichtbar geöffnet.\n\n"
+            _("Chrome wird jetzt sichtbar geöffnet.\n\n"
             "Bitte melde dich dort bei Mureka an — z. B. über „Sign in“ oder "
             "indem du einmal auf „Create“ klickst, dann erscheint die "
             "Anmeldung.\n\n"
             "Sobald die Anmeldung erkannt ist, schließt sich Chrome und "
             "murekapp läuft unsichtbar im Hintergrund weiter. Das ist nur "
-            "einmal nötig."))
+            "einmal nötig.")))
         self.text.Wrap(460)
         s.Add(self.text, 0, wx.ALL, 12)
-        self.state = wx.StaticText(self, label="Chrome startet …")
+        self.state = wx.StaticText(self, label=_("Chrome startet …"))
         s.Add(self.state, 0, wx.ALL, 12)
-        b = wx.Button(self, wx.ID_CANCEL, "Abbrechen")
+        b = wx.Button(self, wx.ID_CANCEL, _("Abbrechen"))
         s.Add(b, 0, wx.ALL | wx.ALIGN_RIGHT, 12)
         self.SetSizerAndFit(s)
         self.browser = None
@@ -56,11 +57,11 @@ class LoginDialog(wx.Dialog):
     def _started(self, br):
         self.browser = br
         self.mureka = api.Mureka(br)
-        self.state.SetLabel("Warte auf Anmeldung …")
+        self.state.SetLabel(_("Warte auf Anmeldung …"))
         self.timer.Start(2000)
 
     def _failed(self, e):
-        error(self, e, "Chrome ließ sich nicht starten")
+        error(self, e, _("Chrome ließ sich nicht starten"))
         self.EndModal(wx.ID_CANCEL)
 
     def _poll(self, evt):
@@ -72,7 +73,7 @@ class LoginDialog(wx.Dialog):
             self._polling = False
             if ok and self.IsModal():
                 self.timer.Stop()
-                self.state.SetLabel("Angemeldet!")
+                self.state.SetLabel(_("Angemeldet!"))
                 self.EndModal(wx.ID_OK)
         worker.run(self.mureka.logged_in, done,
                    lambda e: setattr(self, "_polling", False))
@@ -103,9 +104,9 @@ class MainFrame(wx.Frame):
         self.create = CreatePanel(self.nb, self)
         self.library = LibraryPanel(self.nb, self)
         self.uploads = UploadsPanel(self.nb, self)
-        self.nb.AddPage(self.create, "Erstellen")
-        self.nb.AddPage(self.library, "Bibliothek")
-        self.nb.AddPage(self.uploads, "Uploads")
+        self.nb.AddPage(self.create, _("Erstellen"))
+        self.nb.AddPage(self.library, _("Bibliothek"))
+        self.nb.AddPage(self.uploads, _("Uploads"))
         self.nb.Disable()
         plain_buttons(self)
         self._menus()
@@ -113,36 +114,48 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_TIMER, lambda e: self.refresh_songs(quiet=True),
                   self.timer)
         self.Bind(wx.EVT_CLOSE, self.on_close)
-        self.status("Starte …")
+        self.status(_("Starte …"))
 
     def _menus(self):
         mb = wx.MenuBar()
         f = wx.Menu()
         self.Bind(wx.EVT_MENU, lambda e: self.relogin(),
-                  f.Append(wx.ID_ANY, "Neu &anmelden …"))
+                  f.Append(wx.ID_ANY, _("Neu &anmelden …")))
         self.Bind(wx.EVT_MENU, self.on_open_dldir,
-                  f.Append(wx.ID_ANY, "Download-Ordner ö&ffnen\tCtrl+Shift+O"))
+                  f.Append(wx.ID_ANY,
+                           _("Download-Ordner ö&ffnen\tCtrl+Shift+O")))
         self.Bind(wx.EVT_MENU, self.on_dldir,
-                  f.Append(wx.ID_ANY, "Standard-&Download-Ordner wählen …"))
+                  f.Append(wx.ID_ANY, _("Standard-&Download-Ordner wählen …")))
         self.m_confirm = f.AppendCheckItem(
-            wx.ID_ANY, "Vor Credit-Verbrauch &nachfragen")
+            wx.ID_ANY, _("Vor Credit-Verbrauch &nachfragen"))
         self.m_confirm.Check(self.settings.get("confirm_credits", False))
         self.Bind(wx.EVT_MENU, self.on_confirm_toggle, self.m_confirm)
+        # zweisprachig beschriftet: so findet man zurück, egal welche
+        # Sprache gerade eingestellt ist
+        lm = wx.Menu()
+        cur = self.settings.get("language", "auto")
+        for code, name in i18n.LANGS:
+            it = lm.AppendRadioItem(wx.ID_ANY, name or _(
+                "Automatisch (Systemsprache)"))
+            it.Check(code == cur)
+            self.Bind(wx.EVT_MENU, lambda e, c=code: self.on_language(c), it)
+        f.AppendSubMenu(lm, "S&prache / Language")
         f.AppendSeparator()
         self.Bind(wx.EVT_MENU, lambda e: self.Close(),
-                  f.Append(wx.ID_EXIT, "&Beenden\tCtrl+Q"))
+                  f.Append(wx.ID_EXIT, _("&Beenden\tCtrl+Q")))
         v = wx.Menu()
-        for i, name in enumerate(("&Erstellen", "&Bibliothek", "&Uploads")):
+        for i, name in enumerate((_("&Erstellen"), _("&Bibliothek"),
+                                  _("&Uploads"))):
             it = v.Append(wx.ID_ANY, "%s\tCtrl+%d" % (name, i + 1))
             self.Bind(wx.EVT_MENU, lambda e, i=i: self.nb.SetSelection(i), it)
         v.AppendSeparator()
         self.Bind(wx.EVT_MENU, lambda e: self.refresh_all(),
-                  v.Append(wx.ID_ANY, "&Aktualisieren\tF5"))
+                  v.Append(wx.ID_ANY, _("&Aktualisieren\tF5")))
         self.Bind(wx.EVT_MENU, lambda e: (self.nb.SetSelection(1),
                                           self.load_more_songs()),
-                  v.Append(wx.ID_ANY, "&Weitere Songs laden\tCtrl+L"))
-        mb.Append(f, "&Datei")
-        mb.Append(v, "&Ansicht")
+                  v.Append(wx.ID_ANY, _("&Weitere Songs laden\tCtrl+L")))
+        mb.Append(f, _("&Datei"))
+        mb.Append(v, _("&Ansicht"))
         self.SetMenuBar(mb)
 
     # ---------------------------------------------------------- Statuszeile
@@ -157,7 +170,7 @@ class MainFrame(wx.Frame):
             self._spoken = text
 
     def show_credits(self):
-        self.SetStatusText("%s Credits" % (self.credits
+        self.SetStatusText(_("%s Credits") % (self.credits
                                            if self.credits is not None
                                            else "?"), 1)
 
@@ -172,14 +185,14 @@ class MainFrame(wx.Frame):
             self._start_headless()
 
     def _install_chrome(self):
-        if wx.MessageBox("murekapp braucht einmalig „Chrome for Testing“ "
-                         "(ca. 185 MB). Jetzt herunterladen?",
-                         "Browser herunterladen", wx.YES_NO,
+        if wx.MessageBox(_("murekapp braucht einmalig „Chrome for Testing“ "
+                         "(ca. 185 MB). Jetzt herunterladen?"),
+                         _("Browser herunterladen"), wx.YES_NO,
                          self) != wx.YES:
             self.Close()
             return
-        dlg = wx.ProgressDialog("Browser herunterladen",
-                                "Chrome for Testing wird geladen …", 100,
+        dlg = wx.ProgressDialog(_("Browser herunterladen"),
+                                _("Chrome for Testing wird geladen …"), 100,
                                 self, wx.PD_APP_MODAL | wx.PD_AUTO_HIDE)
 
         def prog(got, total):
@@ -192,15 +205,16 @@ class MainFrame(wx.Frame):
 
         def fail(e):
             dlg.Destroy()
-            error(self, e, "Download fehlgeschlagen")
+            error(self, e, _("Download fehlgeschlagen"))
             self.Close()
         worker.run(chrome_install.install, done, fail, prog)
 
     def _start_headless(self):
-        self.status("Verbinde mit Mureka …")
+        self.status(_("Verbinde mit Mureka …"))
 
         def work():
             br = Browser(headless=True)
+            br.on_reconnect = self._on_reconnect
             m = api.Mureka(br)
             return br, m, m.logged_in()
 
@@ -214,21 +228,21 @@ class MainFrame(wx.Frame):
                 self.login()
 
         worker.run(work, done, lambda e: (
-            error(self, e, "Chrome ließ sich nicht starten"),
-            self.status("Keine Verbindung.")))
+            error(self, e, _("Chrome ließ sich nicht starten")),
+            self.status(_("Keine Verbindung."))))
 
     def login(self):
-        self.status("Anmeldung nötig.")
+        self.status(_("Anmeldung nötig."))
         dlg = LoginDialog(self)
         ok = dlg.ShowModal() == wx.ID_OK
         br = dlg.browser
         dlg.Destroy()
 
-        def closed(_):
+        def closed(_r):
             if ok:
                 self._start_headless()
             else:
-                self.status("Nicht angemeldet. Datei → Neu anmelden.")
+                self.status(_("Nicht angemeldet. Datei → Neu anmelden."))
         # sichtbaren Chrome sauber schließen (speichert die Anmeldung)
         worker.run(lambda: br and br.shutdown(), closed, closed)
 
@@ -237,12 +251,25 @@ class MainFrame(wx.Frame):
         self.nb.Disable()
         br = self.browser
         self.browser = self.mureka = None
-        worker.run(lambda: br and br.shutdown(), lambda _: self.login(),
+        worker.run(lambda: br and br.shutdown(), lambda _r: self.login(),
                    lambda e: self.login())
+
+    def _on_reconnect(self, state):
+        """Vom Browser (Hintergrundthread): Verbindung weg und wieder da."""
+        text = {"lost": _("Browser-Verbindung getrennt – verbinde neu …"),
+                "ok": _("Browser-Verbindung wiederhergestellt."),
+                "failed": _("Neustart des Browsers fehlgeschlagen. murekapp "
+                          "versucht es beim nächsten Aufruf erneut (F5).")
+                }.get(state)
+
+        def show():
+            if text and self:
+                self.status(text)
+        wx.CallAfter(show)
 
     def _ready(self):
         self.nb.Enable()
-        self.status("Verbunden.")
+        self.status(_("Verbunden."))
         self.refresh_all()
         self.create.title.SetFocus()
 
@@ -271,9 +298,9 @@ class MainFrame(wx.Frame):
 
     def _songs_info(self) -> str:
         if self._song_more:
-            return ("%d Songs geladen, weitere mit „Weitere Songs laden“."
+            return (_("%d Songs geladen, weitere mit „Weitere Songs laden“.")
                     % len(self.songs))
-        return "%d Songs." % len(self.songs)
+        return _("%d Songs.") % len(self.songs)
 
     def refresh_songs(self, quiet=False):
         """Bibliothek neu laden. Leise (Polling während der Erzeugung) nur
@@ -283,13 +310,13 @@ class MainFrame(wx.Frame):
             return
         self._refreshing = True
         if not quiet:
-            self.status("Lade Bibliothek …")
+            self.status(_("Lade Bibliothek …"))
         m = self.mureka
         pages = 1 if quiet else max(1, self._song_pages)
 
         def work():
             out, last, more, n = [], 0, True, 0
-            for _ in range(pages):
+            for _n in range(pages):
                 songs, last, more = m.song_page(None, last)
                 out += songs
                 n += 1
@@ -323,22 +350,22 @@ class MainFrame(wx.Frame):
                 self._expect_until = 0       # neuer Auftrag ist da
             waiting = time.monotonic() < self._expect_until
             if running:
-                self.status("%d Song(s) werden erzeugt …" % len(running))
+                self.status(_("%d Song(s) werden erzeugt …") % len(running))
             elif waiting:
-                self.status("Warte auf den neuen Song …")
+                self.status(_("Warte auf den neuen Song …"))
             if running or waiting:
                 if not self.timer.IsRunning():
                     self.timer.Start(POLL_MS)
             else:
                 self.timer.Stop()
                 if was_running:
-                    self.status("Fertig! Neue Songs stehen in der "
-                                "Bibliothek.")
+                    self.status(_("Fertig! Neue Songs stehen in der "
+                                "Bibliothek."))
                     wx.Bell()
                 elif self._expect_until:
                     self._expect_until = 0
-                    self.status("Der neue Song ist noch nicht in der "
-                                "Liste. F5 lädt die Bibliothek neu.")
+                    self.status(_("Der neue Song ist noch nicht in der "
+                                "Liste. F5 lädt die Bibliothek neu."))
                 elif not quiet:
                     self.status(self._songs_info())
             self.refresh_credits()
@@ -354,10 +381,10 @@ class MainFrame(wx.Frame):
         if not self.mureka or self._refreshing:
             return
         if not self._song_more:
-            self.status("Keine weiteren Songs.")
+            self.status(_("Keine weiteren Songs."))
             return
         self._refreshing = True
-        self.status("Lade weitere Songs …")
+        self.status(_("Lade weitere Songs …"))
         m, cursor = self.mureka, self._song_cursor
 
         def done(r):
@@ -374,10 +401,10 @@ class MainFrame(wx.Frame):
                               select_id=new[0]["song_id"] if new else None)
             self.library.set_more(self._song_more)
             if new:
-                self.status("%d weitere Songs. %s" % (len(new),
+                self.status(_("%d weitere Songs. %s") % (len(new),
                                                       self._songs_info()))
             else:
-                self.status("Keine weiteren Songs.")
+                self.status(_("Keine weiteren Songs."))
 
         def fail(e):
             self._refreshing = False
@@ -423,18 +450,31 @@ class MainFrame(wx.Frame):
         open_with_system(d)
 
     def on_dldir(self, evt):
-        dlg = wx.DirDialog(self, "Ordner für heruntergeladene Songs",
+        dlg = wx.DirDialog(self, _("Ordner für heruntergeladene Songs"),
                            self.settings["download_dir"])
         if dlg.ShowModal() == wx.ID_OK:
             self.settings["download_dir"] = dlg.GetPath()
             self.settings.save()
-            self.status("„Speichern unter“ beginnt jetzt im Ordner %s."
+            self.status(_("„Speichern unter“ beginnt jetzt im Ordner %s.")
                         % folder_name(dlg.GetPath()))
         dlg.Destroy()
 
     def on_confirm_toggle(self, evt):
         self.settings["confirm_credits"] = self.m_confirm.IsChecked()
         self.settings.save()
+
+    def on_language(self, code):
+        if code == self.settings.get("language", "auto"):
+            return
+        self.settings["language"] = code
+        self.settings.save()
+        i18n.apply_macos_bundle_lang(code)
+        new = i18n.resolve(code)
+        # in der NEUEN Sprache sagen, was passiert
+        msg = ("Die Sprache wechselt beim nächsten Start von murekapp."
+               if new == "de" else
+               "The language changes the next time you start murekapp.")
+        wx.MessageBox(msg, "murekapp", wx.OK | wx.ICON_INFORMATION, self)
 
     def on_close(self, evt):
         self.timer.Stop()
@@ -443,7 +483,7 @@ class MainFrame(wx.Frame):
             self.settings["model"] = self.models[i].get("model", "")
             self.settings.save()
         if self.browser:
-            self.status("Beende Chrome …")
+            self.status(_("Beende Chrome …"))
             try:
                 self.browser.shutdown()
             except Exception:

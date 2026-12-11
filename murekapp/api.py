@@ -23,6 +23,8 @@ from pathlib import Path
 
 import requests
 
+from .i18n import _
+
 CDN = "https://static-cos.mureka.ai/"
 
 # control_type von resource/use: wofür ein Upload verwendet wird
@@ -131,7 +133,7 @@ def audio_duration_ms(path: str) -> int:
     from mutagen import File as MFile
     f = MFile(path)
     if f is None or not getattr(f, "info", None):
-        raise MurekaError("Audiodatei nicht lesbar: %s" % path)
+        raise MurekaError(_("Audiodatei nicht lesbar: %s") % path)
     return int(round(f.info.length * 1000))
 
 
@@ -146,23 +148,25 @@ class Mureka:
         if self.dry_run:
             self.dry_log.append((path, body))
             return {"dry_run": True, "feed": {}}
-        return self.call("POST", path, body, 120)
+        # retry=False: reißt die Browser-Verbindung mitten im Auftrag ab,
+        # wird er NICHT automatisch noch einmal geschickt (doppelte Credits)
+        return self.call("POST", path, body, 120, retry=False)
 
     # ------------------------------------------------------------ Grundlagen
-    def _run(self, expr: str, timeout=90):
-        return self.browser.eval(JS_HELPER + "\n" + expr, timeout)
+    def _run(self, expr: str, timeout=90, retry=True):
+        return self.browser.eval(JS_HELPER + "\n" + expr, timeout, retry)
 
     def call(self, method: str, path: str, data: dict | None = None,
-             timeout=90):
+             timeout=90, retry=True):
         r = self._run("window.__mk.call(%s, %s, %s)" % (
             json.dumps(method), json.dumps(path), json.dumps(data or {})),
-            timeout)
+            timeout, retry)
         if not isinstance(r, dict):
-            raise MurekaError("Unerwartete Antwort von %s" % path)
+            raise MurekaError(_("Unerwartete Antwort von %s") % path)
         code = r.get("code")
         if code in (0, 200):
             return r.get("data")
-        msg = r.get("msg") or "Fehler %s" % code
+        msg = r.get("msg") or _("Fehler %s") % code
         if code in (401, 403, -401, -403, 1001, 1002, 1003, 6001, 9001):
             raise NotLoggedIn(msg, code)
         raise MurekaError(msg, code)
@@ -171,10 +175,10 @@ class Mureka:
         r = self._run("window.__mk.stream(%s, %s)" % (
             json.dumps(path), json.dumps(data)), timeout)
         if not isinstance(r, dict):
-            raise MurekaError("Unerwartete Antwort von %s" % path)
+            raise MurekaError(_("Unerwartete Antwort von %s") % path)
         if "error" in r:
             e = r["error"] or {}
-            raise MurekaError(e.get("msg") or "Fehler", e.get("code"))
+            raise MurekaError(e.get("msg") or _("Fehler"), e.get("code"))
         out = []
         for e in r.get("events", []):
             if e["event"] == "error":
@@ -182,7 +186,7 @@ class Mureka:
                     d = json.loads(e["data"])
                 except ValueError:
                     d = {"msg": e["data"]}
-                raise MurekaError(d.get("msg") or "Fehler", d.get("code"))
+                raise MurekaError(d.get("msg") or _("Fehler"), d.get("code"))
             if e["event"] == "done":
                 continue
             try:
@@ -251,7 +255,7 @@ class Mureka:
     def all_songs(self, folder_id=None, limit_pages=20) -> list:
         """Alle Songs flach (neueste zuerst), jeweils mit 'feed_state'."""
         out, last = [], 0
-        for _ in range(limit_pages):
+        for _n in range(limit_pages):
             songs, last, more = self.song_page(folder_id, last)
             out += songs
             if not more:
@@ -368,7 +372,7 @@ class Mureka:
     def resources(self) -> list:
         """Eigene hochgeladene Audiodateien."""
         out, last = [], 0
-        for _ in range(20):
+        for _n in range(20):
             d = self.call("GET", "/api/pgc/resource/list/mine",
                           {"last_id": last})
             out += d.get("list", [])
@@ -401,7 +405,7 @@ class Mureka:
             "Authorization": "OSS %s:%s" % (tok["tmp_secret_id"],
                                             sig.decode())})
         if r.status_code >= 300:
-            raise MurekaError("Upload fehlgeschlagen (HTTP %d)"
+            raise MurekaError(_("Upload fehlgeschlagen (HTTP %d)")
                               % r.status_code)
         if progress:
             progress(len(data), len(data))

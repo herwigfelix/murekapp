@@ -11,9 +11,20 @@ import threading
 
 import websocket
 
+from .i18n import _
+
 
 class CDPError(Exception):
     pass
+
+
+class Disconnected(CDPError):
+    """Die Verbindung zu Chrome ist weg. sent: Der Aufruf könnte Chrome
+    noch erreicht haben (dann nicht blind wiederholen)."""
+
+    def __init__(self, sent: bool = False):
+        super().__init__(_("Browser-Verbindung getrennt"))
+        self.sent = sent
 
 
 class Connection:
@@ -39,7 +50,7 @@ class Connection:
     def call(self, method: str, params: dict | None = None,
              session: str | None = None, timeout: float = 30.0) -> dict:
         if not self.alive:
-            raise CDPError("Browser-Verbindung getrennt")
+            raise Disconnected(sent=False)
         with self._lock:
             self._id += 1
             mid = self._id
@@ -48,14 +59,22 @@ class Connection:
             msg["sessionId"] = session
         with self._cv:
             self._waiting[mid] = None
-        self.ws.send(json.dumps(msg))
+        try:
+            self.ws.send(json.dumps(msg))
+        except Exception:
+            self.alive = False
+            with self._cv:
+                self._waiting.pop(mid, None)
+            raise Disconnected(sent=True) from None
         with self._cv:
             ok = self._cv.wait_for(
                 lambda: self._waiting.get(mid) is not None or not self.alive,
                 timeout)
             res = self._waiting.pop(mid, None)
+        if res is None and not self.alive:
+            raise Disconnected(sent=True)
         if not ok or res is None:
-            raise CDPError("Zeitüberschreitung bei %s" % method)
+            raise CDPError(_("Zeitüberschreitung bei %s") % method)
         if "error" in res:
             raise CDPError("%s: %s" % (method, res["error"].get("message")))
         return res.get("result", {})

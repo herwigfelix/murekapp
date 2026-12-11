@@ -13,7 +13,7 @@ def selftest() -> int:
     mods = ["wx", "websocket", "requests", "certifi", "mutagen", "mutagen.mp3",
             "mutagen.wave", "mutagen.mp4", "murekapp.announce", "murekapp.cdp",
             "murekapp.browser", "murekapp.api", "murekapp.chrome_install",
-            "murekapp.settings",
+            "murekapp.settings", "murekapp.i18n", "murekapp.lang_en",
             "murekapp.gui.main_frame", "murekapp.gui.create_panel",
             "murekapp.gui.library_panel", "murekapp.gui.uploads_panel",
             "murekapp.gui.dialogs", "murekapp.gui.worker"]
@@ -29,6 +29,15 @@ def selftest() -> int:
         from murekapp import api, chrome_install
         if not chrome_install.platform_id():
             errors.append("chrome_install: Plattform unbekannt")
+        from murekapp import i18n
+        bad = i18n.check_table()
+        if bad:
+            errors.append("Übersetzungen: %s" % "; ".join(bad[:5]))
+        import wx
+        if not os.path.isfile(os.path.join(os.path.dirname(wx.__file__),
+                                           "locale", "de", "LC_MESSAGES",
+                                           "wxstd.mo")):
+            errors.append("wx: deutscher Katalog (wxstd.mo) fehlt")
         if api.lyrics_text([{"user_input_tag": "[Verse]",
                              "rows": [{"text": "a"}]}]) != "[Verse]\na":
             errors.append("api.lyrics_text liefert Falsches")
@@ -61,10 +70,13 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except Exception:           # noqa: BLE001
             pass
+    from murekapp import i18n
+    i18n.apply_macos_bundle_lang()      # vor wx.App: Systemdialoge
     import wx
     from murekapp.gui.main_frame import MainFrame
     app = wx.App(False)
     app.SetAppName("murekapp")
+    app.locale = i18n.apply_wx_locale()  # muss am Leben bleiben
     frame = MainFrame()
     frame.Show()
     wx.CallAfter(frame.start)

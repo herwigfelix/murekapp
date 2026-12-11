@@ -6,11 +6,13 @@ from __future__ import annotations
 import wx
 
 from .. import api
+from ..i18n import _
 from . import worker
 from .dialogs import (KINDS, SourceDialog, TagDialog, confirm_cost, error,
                       labeled, plain)
 
-GENDERS = [("Automatisch", ""), ("Weiblich", "female"), ("Männlich", "male")]
+GENDERS = [(_("Automatisch"), ""), (_("Weiblich"), "female"),
+           (_("Männlich"), "male")]
 
 
 class CreatePanel(wx.ScrolledWindow):
@@ -22,17 +24,17 @@ class CreatePanel(wx.ScrolledWindow):
         self.source = None          # (kind_index, Ergebnis aus SourceDialog)
         s = wx.BoxSizer(wx.VERTICAL)
 
-        self.mode = wx.RadioBox(self, label="Art des Songs",
-                                choices=["Mit &Gesang", "&Instrumental"])
+        self.mode = wx.RadioBox(self, label=_("Art des Songs"),
+                                choices=[_("Mit &Gesang"), _("&Instrumental")])
         s.Add(self.mode, 0, wx.EXPAND | wx.ALL, 8)
 
-        self.title = labeled(self, s, "&Titel (max. 50 Zeichen):",
+        self.title = labeled(self, s, _("&Titel (max. 50 Zeichen):"),
                              wx.TextCtrl(self))
         self.title.SetMaxLength(50)
 
-        self.lyrics_label = wx.StaticText(self, label="&Lyrics (max. 5000 "
+        self.lyrics_label = wx.StaticText(self, label=_("&Lyrics (max. 5000 "
                                           "Zeichen, leer = KI schreibt sie "
-                                          "beim Erstellen):")
+                                          "beim Erstellen):"))
         s.Add(self.lyrics_label, 0, wx.LEFT | wx.RIGHT | wx.TOP, 8)
         self.lyrics = wx.TextCtrl(self, style=wx.TE_MULTILINE,
                                   size=(-1, 200))
@@ -40,27 +42,27 @@ class CreatePanel(wx.ScrolledWindow):
         self.lyrics.SetMaxLength(5000)
         s.Add(self.lyrics, 1, wx.EXPAND | wx.ALL, 8)
         row = wx.WrapSizer()
-        self.b_idea = self._btn(row, "Lyrics aus &Idee erzeugen …",
+        self.b_idea = self._btn(row, _("Lyrics aus &Idee erzeugen …"),
                                 self.on_lyrics_idea)
-        self.b_finish = self._btn(row, "Lyrics &fertigschreiben",
+        self.b_finish = self._btn(row, _("Lyrics &fertigschreiben"),
                                   lambda e: self.on_continue(True))
-        self.b_line = self._btn(row, "&Nächste Zeile",
+        self.b_line = self._btn(row, _("&Nächste Zeile"),
                                 lambda e: self.on_continue(False))
-        self.b_opt = self._btn(row, "Lyrics &optimieren", self.on_optimize)
+        self.b_opt = self._btn(row, _("Lyrics &optimieren"), self.on_optimize)
         s.Add(row, 0, wx.LEFT, 4)
         self.lyric_btns = [self.b_idea, self.b_finish, self.b_line,
                            self.b_opt]
 
-        self.style = labeled(self, s, "&Style – Genre, Stimmung, "
-                             "Instrumente (max. 1000 Zeichen):",
+        self.style = labeled(self, s, _("&Style – Genre, Stimmung, "
+                             "Instrumente (max. 1000 Zeichen):"),
                              wx.TextCtrl(self, style=wx.TE_MULTILINE,
                                          size=(-1, 90)))
         self.style.SetMaxLength(1000)
         row = wx.WrapSizer()
-        self._btn(row, "Style-&Tags …", self.on_tags)
-        self.b_enh = self._btn(row, "Enhance: &verbessern",
+        self._btn(row, _("Style-&Tags …"), self.on_tags)
+        self.b_enh = self._btn(row, _("Enhance: &verbessern"),
                                lambda e: self.on_enhance(False))
-        self.b_sur = self._btn(row, "Enhance: über&raschen",
+        self.b_sur = self._btn(row, _("Enhance: über&raschen"),
                                lambda e: self.on_enhance(True))
         s.Add(row, 0, wx.LEFT, 4)
 
@@ -69,32 +71,35 @@ class CreatePanel(wx.ScrolledWindow):
         self.gender = wx.Choice(self, choices=[g[0] for g in GENDERS])
         self.gender.SetSelection(0)
         self.model = wx.Choice(self)
-        for lbl, c in (("St&imme:", self.gender), ("&Modell:", self.model)):
+        for lbl, c in ((_("St&imme:"), self.gender),
+                       (_("&Modell:"), self.model)):
             grid.Add(wx.StaticText(self, label=lbl), 0,
                      wx.ALIGN_CENTER_VERTICAL)
             c.SetName(lbl.replace("&", "").rstrip(":"))
             grid.Add(c, 1, wx.EXPAND)
         s.Add(grid, 0, wx.EXPAND | wx.ALL, 8)
 
-        box = wx.StaticBoxSizer(wx.VERTICAL, self, "Audio-Vorlage (optional)")
+        box = wx.StaticBoxSizer(wx.VERTICAL, self,
+                                _("Audio-Vorlage (optional)"))
         row = wx.BoxSizer(wx.HORIZONTAL)
         self.kind = wx.Choice(box.GetStaticBox(),
                               choices=[k[0] for k in KINDS])
         self.kind.SetSelection(0)
-        self.kind.SetName("Art der Vorlage")
+        self.kind.SetName(_("Art der Vorlage"))
         row.Add(self.kind, 1, wx.ALL, 4)
-        self.b_src = wx.Button(box.GetStaticBox(), label="Vorlage &wählen …")
+        self.b_src = wx.Button(box.GetStaticBox(),
+                               label=_("Vorlage &wählen …"))
         self.b_nosrc = wx.Button(box.GetStaticBox(),
-                                 label="Vorlage &entfernen")
+                                 label=_("Vorlage &entfernen"))
         row.Add(self.b_src, 0, wx.ALL, 4)
         row.Add(self.b_nosrc, 0, wx.ALL, 4)
         box.Add(row, 0, wx.EXPAND)
         self.src_text = wx.StaticText(box.GetStaticBox(),
-                                      label="Keine Vorlage gewählt.")
+                                      label=_("Keine Vorlage gewählt."))
         box.Add(self.src_text, 0, wx.ALL, 6)
         s.Add(box, 0, wx.EXPAND | wx.ALL, 8)
 
-        self.b_create = wx.Button(self, label="Song &erstellen")
+        self.b_create = wx.Button(self, label=_("Song &erstellen"))
         s.Add(self.b_create, 0, wx.EXPAND | wx.ALL, 8)
         self.SetSizer(s)
 
@@ -122,7 +127,7 @@ class CreatePanel(wx.ScrolledWindow):
         want = self.frame.settings.get("model") or default.get("model")
         sel = 0
         for i, m in enumerate(models):
-            self.model.Append("%s – %d Credits pro Auftrag (2 Songs) – %s"
+            self.model.Append(_("%s – %d Credits pro Auftrag (2 Songs) – %s")
                               % (m.get("display_name"), api.request_cost(m),
                                  m.get("description", "")))
             if m.get("model") == want:
@@ -135,8 +140,8 @@ class CreatePanel(wx.ScrolledWindow):
         """Preis steht direkt auf dem Knopf — statt einer Rückfrage bei
         jedem Auftrag (die gibt es nur noch, wenn im Menü eingeschaltet)."""
         cost = api.request_cost(self.current_model())
-        self.b_create.SetLabel(plain("Song &erstellen (%d Credits)" % cost
-                                     if cost else "Song &erstellen"))
+        self.b_create.SetLabel(plain(_("Song &erstellen (%d Credits)") % cost
+                                     if cost else _("Song &erstellen")))
         self.Layout()
 
     def current_model(self) -> dict:
@@ -153,7 +158,7 @@ class CreatePanel(wx.ScrolledWindow):
         old = btn.GetLabel()
         btn.Disable()
         btn.SetLabel(text)
-        self.frame.status("KI arbeitet …")
+        self.frame.status(_("KI arbeitet …"))
 
         def restore():
             if btn:
@@ -164,9 +169,9 @@ class CreatePanel(wx.ScrolledWindow):
         return restore
 
     def on_lyrics_idea(self, evt):
-        dlg = wx.TextEntryDialog(self, "Worum soll das Lied gehen? (Thema, "
-                                 "Geschichte, Stimmung — max. 200 Zeichen)",
-                                 "Lyrics aus Idee erzeugen",
+        dlg = wx.TextEntryDialog(self, _("Worum soll das Lied gehen? (Thema, "
+                                 "Geschichte, Stimmung — max. 200 Zeichen)"),
+                                 _("Lyrics aus Idee erzeugen"),
                                  style=wx.OK | wx.CANCEL | wx.TE_MULTILINE)
         if dlg.ShowModal() != wx.ID_OK:
             dlg.Destroy()
@@ -174,10 +179,11 @@ class CreatePanel(wx.ScrolledWindow):
         idea = dlg.GetValue().strip()[:200]
         dlg.Destroy()
         if self.lyrics.GetValue().strip() and wx.MessageBox(
-                "Die vorhandenen Lyrics werden ersetzt. Fortfahren?",
-                "Lyrics ersetzen", wx.YES_NO | wx.NO_DEFAULT, self) != wx.YES:
+                _("Die vorhandenen Lyrics werden ersetzt. Fortfahren?"),
+                _("Lyrics ersetzen"), wx.YES_NO | wx.NO_DEFAULT,
+                self) != wx.YES:
             return
-        restore = self._busy(self.b_idea, "KI schreibt Lyrics …")
+        restore = self._busy(self.b_idea, _("KI schreibt Lyrics …"))
 
         def done(r):
             restore()
@@ -185,7 +191,7 @@ class CreatePanel(wx.ScrolledWindow):
             self.lyrics.SetValue(lyrics)
             if title and not self.title.GetValue().strip():
                 self.title.SetValue(title[:50])
-            self.frame.status("Lyrics erzeugt: %s" % (title or ""))
+            self.frame.status(_("Lyrics erzeugt: %s") % (title or ""))
             self.lyrics.SetFocus()
 
         worker.run(self.mureka.generate_lyrics, done,
@@ -194,7 +200,7 @@ class CreatePanel(wx.ScrolledWindow):
     def on_continue(self, whole):
         text = self.lyrics.GetValue()
         btn = self.b_finish if whole else self.b_line
-        restore = self._busy(btn, "KI schreibt …")
+        restore = self._busy(btn, _("KI schreibt …"))
         title = self.title.GetValue().strip() or None
 
         def done(r):
@@ -213,14 +219,14 @@ class CreatePanel(wx.ScrolledWindow):
     def on_optimize(self, evt):
         text = self.lyrics.GetValue().strip()
         if not text:
-            error(self, "Erst Lyrics eingeben.", "Nichts zu optimieren")
+            error(self, _("Erst Lyrics eingeben."), _("Nichts zu optimieren"))
             return
-        restore = self._busy(self.b_opt, "KI optimiert …")
+        restore = self._busy(self.b_opt, _("KI optimiert …"))
 
         def done(new):
             restore()
             self.lyrics.SetValue(new)
-            self.frame.status("Lyrics optimiert.")
+            self.frame.status(_("Lyrics optimiert."))
             self.lyrics.SetFocus()
 
         worker.run(self.mureka.optimize_lyrics, done,
@@ -230,7 +236,7 @@ class CreatePanel(wx.ScrolledWindow):
     def on_tags(self, evt):
         tags = self.frame.style_tags
         if not tags:
-            error(self, "Die Tag-Liste ist noch nicht geladen.")
+            error(self, _("Die Tag-Liste ist noch nicht geladen."))
             return
         dlg = TagDialog(self, tags, self.style.GetValue())
         if dlg.ShowModal() == wx.ID_OK:
@@ -245,13 +251,13 @@ class CreatePanel(wx.ScrolledWindow):
     def on_enhance(self, surprise):
         style = self.style.GetValue().strip()
         btn = self.b_sur if surprise else self.b_enh
-        restore = self._busy(btn, "KI verbessert …")
+        restore = self._busy(btn, _("KI verbessert …"))
         remix = bool(self.source and KINDS[self.source[0]][1] == api.CT_REMIX)
 
         def done(new):
             restore()
             self.style.SetValue(new)
-            self.frame.status("Style verbessert.")
+            self.frame.status(_("Style verbessert."))
             self.style.SetFocus()
 
         worker.run(self.mureka.enhance_style, done,
@@ -290,12 +296,12 @@ class CreatePanel(wx.ScrolledWindow):
     def set_source(self, src):
         self.source = src
         if not src:
-            self.src_text.SetLabel("Keine Vorlage gewählt.")
+            self.src_text.SetLabel(_("Keine Vorlage gewählt."))
             self.b_nosrc.Disable()
         else:
             k, r = src
             o = r.get("object") or {}
-            self.src_text.SetLabel("%s: %s (%d Sekunden)" % (
+            self.src_text.SetLabel(_("%s: %s (%d Sekunden)") % (
                 KINDS[k][0].split(" –")[0], o.get("title", "?"),
                 int((o.get("duration_milliseconds") or 0) / 1000)))
             self.b_nosrc.Enable()
@@ -320,32 +326,33 @@ class CreatePanel(wx.ScrolledWindow):
             if key == "remix":
                 kw["remix"] = dict(kw["remix"], prompt={"content": style})
         if not inst and not lyrics and not style:
-            error(self, "Bitte Lyrics oder einen Style eingeben (oder "
-                  "„Instrumental“ wählen).", "Zu wenig Angaben")
+            error(self, _("Bitte Lyrics oder einen Style eingeben (oder "
+                  "„Instrumental“ wählen)."), _("Zu wenig Angaben"))
             return
-        what = "Ein %s-Auftrag mit %s (2 Songs à %d Credits)" % (
-            "Instrumental" if inst else "Gesangs",
+        what = (_("Ein Instrumental-Auftrag mit %s (2 Songs à %d Credits)")
+                if inst else
+                _("Ein Gesangs-Auftrag mit %s (2 Songs à %d Credits)")) % (
             model.get("display_name", "?"),
             int(model.get("required_credits") or 0))
         if self.frame.settings.get("confirm_credits", False) and \
                 not confirm_cost(self, what, cost, self.frame.credits):
             return
         self.b_create.Disable()
-        self.frame.status("Auftrag wird gesendet …")
+        self.frame.status(_("Auftrag wird gesendet …"))
 
         def done(r):
             self.b_create.Enable()
             if r.get("dry_run"):
-                self.frame.status("Trockenlauf: nichts gesendet.")
+                self.frame.status(_("Trockenlauf: nichts gesendet."))
                 return
-            self.frame.status("Auftrag gesendet (%d Credits) – Fortschritt "
-                              "in der Bibliothek." % cost)
+            self.frame.status(_("Auftrag gesendet (%d Credits) – Fortschritt "
+                              "in der Bibliothek.") % cost)
             self.frame.after_generate()
 
         def fail(e):
             self.b_create.Enable()
             self.frame.status("")
-            error(self, e, "Erstellen fehlgeschlagen")
+            error(self, e, _("Erstellen fehlgeschlagen"))
 
         worker.run(lambda: self.mureka.generate(**kw), done, fail)
 

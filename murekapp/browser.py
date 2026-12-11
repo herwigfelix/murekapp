@@ -22,7 +22,9 @@ from pathlib import Path
 import websocket
 
 from . import chrome_install
-from .cdp import CDPError, Connection
+from .cdp import CDPError, Connection, Disconnected
+from . import i18n
+from .i18n import _
 
 START_URL = "https://www.mureka.ai/create"
 
@@ -90,6 +92,22 @@ def _win_locked(profile: Path) -> bool:
         return True
 
 
+def _send_close(profile: Path) -> None:
+    """Browser.close über eine frische DevTools-Verbindung schicken."""
+    try:
+        lines = (profile / "DevToolsActivePort").read_text().splitlines()
+        port, path = int(lines[0]), lines[1].strip()
+        ws = websocket.create_connection("ws://127.0.0.1:%d%s" % (port, path),
+                                         timeout=3, suppress_origin=True)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
+            ws.recv()
+        finally:
+            ws.close()
+    except Exception:
+        pass
+
+
 def close_running(profile: Path) -> None:
     """Einen noch laufenden Chrome auf diesem Profil über seine DevTools-
     Verbindung beenden (Browser.close speichert die Cookies vorher) und
@@ -103,26 +121,16 @@ def close_running(profile: Path) -> None:
             return
     elif not pid or not _pid_alive(pid):
         return
-    try:
-        lines = (profile / "DevToolsActivePort").read_text().splitlines()
-        port, path = int(lines[0]), lines[1].strip()
-        ws = websocket.create_connection("ws://127.0.0.1:%d%s" % (port, path),
-                                         timeout=3, suppress_origin=True)
-        try:
-            ws.send(json.dumps({"id": 1, "method": "Browser.close"}))
-            ws.recv()
-        finally:
-            ws.close()
-    except Exception:
-        pass
+    _send_close(profile)
+
     def busy():
         return _win_locked(profile) if win and not pid else _pid_alive(pid)
     t0 = time.monotonic()
     while time.monotonic() - t0 < 10 and busy():
         time.sleep(0.1)
     if busy():
-        raise BrowserError("Ein anderer Chrome benutzt das murekapp-Profil "
-                           "noch (%s). Bitte schließen."
+        raise BrowserError(_("Ein anderer Chrome benutzt das murekapp-Profil "
+                           "noch (%s). Bitte schließen.")
                            % ("PID %d" % pid if pid else profile))
 
 
@@ -130,14 +138,34 @@ class Browser:
     """Ein laufender Chrome mit einem gesteuerten Mureka-Tab."""
 
     def __init__(self, headless: bool = True, url: str = START_URL,
-                 lang: str = "de-DE"):
+                 lang: str | None = None, auto_restart: bool | None = None):
+        if chrome_install.installed_exe() is None:
+            raise BrowserError(_("Chrome for Testing ist nicht installiert"))
+        self.headless = headless
+        self.start_url = url
+        self.lang = lang or i18n.browser_lang()
+        # Kopflos startet murekapp Chrome selbst neu, wenn die Verbindung
+        # abreißt; den sichtbaren Login-Chrome schließt der Nutzer ja evtl.
+        # absichtlich.
+        self.auto_restart = headless if auto_restart is None else auto_restart
+        # on_reconnect(state) mit state "lost" / "ok" / "failed" — läuft im
+        # Hintergrundthread (GUI: wx.CallAfter).
+        self.on_reconnect = None
+        self.profile = chrome_install.base_dir() / "profile"
+        self.profile.mkdir(parents=True, exist_ok=True)
+        self._load_cv = threading.Condition()
+        self._loaded = 0
+        self._restart_lock = threading.Lock()
+        self._gen = 0              # zählt Neustarts
+        self._closed = False
+        self._launch()
+
+    def _launch(self):
+        """Chrome starten, verbinden und den Mureka-Tab öffnen."""
         exe = chrome_install.installed_exe()
         if exe is None:
-            raise BrowserError("Chrome for Testing ist nicht installiert")
-        self.headless = headless
-        base = chrome_install.base_dir()
-        self.profile = base / "profile"
-        self.profile.mkdir(parents=True, exist_ok=True)
+            raise BrowserError(_("Chrome for Testing ist nicht installiert"))
+        headless, lang = self.headless, self.lang
         close_running(self.profile)
         port_file = self.profile / "DevToolsActivePort"
         try:
@@ -177,20 +205,82 @@ class Browser:
             except (OSError, ValueError):
                 pass
             if self.child.poll() is not None:
-                raise BrowserError("Chrome hat sich sofort beendet "
-                                   "(läuft er schon mit diesem Profil?)")
+                raise BrowserError(_("Chrome hat sich sofort beendet "
+                                   "(läuft er schon mit diesem Profil?)"))
             if time.monotonic() - t0 > 30:
                 self.child.kill()
-                raise BrowserError("Chrome antwortet nicht")
+                raise BrowserError(_("Chrome antwortet nicht"))
             time.sleep(0.05)
         self.conn = Connection("ws://127.0.0.1:%d%s" % (port, path))
-        product = self.conn.call("Browser.getVersion").get("product", "")
-        self.major = product.split("/")[1].split(".")[0] if "/" in product \
-            else "150"
-        self._load_cv = threading.Condition()
-        self._loaded = 0
-        self.conn.on_event(self._event)
-        self._open_tab(url, lang)
+        try:
+            product = self.conn.call("Browser.getVersion").get("product", "")
+            self.major = product.split("/")[1].split(".")[0] \
+                if "/" in product else "150"
+            self.conn.on_event(self._event)
+            self._open_tab(self.start_url, lang)
+        except Exception:
+            self._kill()
+            raise
+
+    def _kill(self):
+        """Den aktuellen Chrome ohne Umstände loswerden."""
+        try:
+            self.conn.close()
+        except Exception:
+            pass
+        try:
+            if self.child.poll() is None:
+                self.child.kill()
+                self.child.wait(5)
+        except Exception:
+            pass
+
+    def _reconnect(self, gen: int) -> None:
+        """Verbindung verloren: Chrome neu starten (gleiches Profil, also
+        weiterhin angemeldet). Mehrere Threads können gleichzeitig scheitern
+        — nur der erste startet neu, die anderen nehmen dann den neuen."""
+        with self._restart_lock:
+            if self._closed:
+                raise BrowserError(_("Browser wurde beendet"))
+            if self._gen != gen and self.alive():
+                return                       # schon neu verbunden
+            self._notify("lost")
+            try:
+                self.conn.close()
+            except Exception:
+                pass
+            if self.child.poll() is None:
+                # Chrome läuft noch, nur der WebSocket ist weg: sauber über
+                # eine neue DevTools-Verbindung beenden (speichert Cookies)
+                _send_close(self.profile)
+                try:
+                    self.child.wait(8)
+                except subprocess.TimeoutExpired:
+                    self.child.kill()
+                    try:
+                        self.child.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
+            try:
+                self._launch()
+            except Exception as e:
+                self._gen += 1
+                self._notify("failed")
+                raise BrowserError(_("Browser-Verbindung getrennt, Neustart "
+                                   "fehlgeschlagen: %s") % e) from e
+            self._gen += 1
+            if self._closed:             # während des Neustarts beendet
+                self._close_now()
+                raise BrowserError(_("Browser wurde beendet"))
+            self._notify("ok")
+
+    def _notify(self, state):
+        fn = self.on_reconnect
+        if fn:
+            try:
+                fn(state)
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ Tab
     def _open_tab(self, url, lang):
@@ -253,18 +343,51 @@ class Browser:
             pass
 
     # ------------------------------------------------------------ Skripte
-    def eval(self, js: str, timeout: float = 60.0):
+    def eval(self, js: str, timeout: float = 60.0, retry: bool = True):
         """JavaScript im Mureka-Tab ausführen (Promises werden abgewartet)
-        und den Wert als Python-Objekt liefern."""
-        r = self.conn.call("Runtime.evaluate", {
-            "expression": js, "returnByValue": True, "awaitPromise": True,
-            "timeout": int(timeout * 1000)}, self.sid, timeout + 5)
+        und den Wert als Python-Objekt liefern.
+
+        Ist die Verbindung zu Chrome weg, startet Chrome neu und der Aufruf
+        läuft noch einmal — außer bei retry=False, wenn er Chrome schon
+        erreicht haben könnte (kostenpflichtige Aufträge nie doppelt!)."""
+        gen = self._gen
+        if self.auto_restart and not self._closed and not self.alive():
+            self._reconnect(gen)
+            gen = self._gen
+        try:
+            r = self._evaluate(js, timeout)
+        except CDPError as e:
+            if not (self.auto_restart and self._lost(e)):
+                raise
+            self._reconnect(gen)
+            if not retry and (not isinstance(e, Disconnected) or e.sent):
+                raise BrowserError(
+                    _("Die Browser-Verbindung brach während des Aufrufs ab. "
+                    "Sie ist wiederhergestellt, aber ob der Auftrag Mureka "
+                    "noch erreicht hat, ist unklar — bitte erst in der "
+                    "Bibliothek nachsehen (F5), bevor du es erneut "
+                    "versuchst.")) from e
+            r = self._evaluate(js, timeout)
         if "exceptionDetails" in r:
             d = r["exceptionDetails"]
             text = (d.get("exception") or {}).get("description") or \
-                d.get("text") or "JavaScript-Fehler"
+                d.get("text") or _("JavaScript-Fehler")
             raise BrowserError(text.splitlines()[0])
         return r.get("result", {}).get("value")
+
+    def _evaluate(self, js, timeout):
+        return self.conn.call("Runtime.evaluate", {
+            "expression": js, "returnByValue": True, "awaitPromise": True,
+            "timeout": int(timeout * 1000)}, self.sid, timeout + 5)
+
+    def _lost(self, e: CDPError) -> bool:
+        """Ist Chrome bzw. der Tab weg (statt eines normalen Fehlers)?"""
+        if isinstance(e, Disconnected) or not self.alive():
+            return True
+        msg = str(e).lower()
+        return any(t in msg for t in ("target closed", "target crashed",
+                                      "session with given id not found",
+                                      "no session with given id"))
 
     def url(self) -> str:
         try:
@@ -277,6 +400,10 @@ class Browser:
         return self.conn.alive and self.child.poll() is None
 
     def shutdown(self):
+        self._closed = True          # ab jetzt kein automatischer Neustart
+        self._close_now()
+
+    def _close_now(self):
         try:
             self.conn.call("Browser.close", timeout=3)
         except Exception:

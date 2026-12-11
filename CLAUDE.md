@@ -40,6 +40,10 @@ Dort gibt es keinen SingletonLock-Symlink; `browser._win_locked()` prüft
   (Vorbild: `~/Documents/projekte/klango/klango4/src/klango4/net/webengine.py`).
   Normal kopflos; nur zur Anmeldung sichtbar. Chrome immer über
   `Browser.close` beenden, sonst gehen frische Cookies verloren.
+  Reißt die Verbindung ab (Chrome abgestürzt, WebSocket weg), startet
+  `Browser.eval()` Chrome im selben `Browser`-Objekt neu und wiederholt den
+  Aufruf — kostenpflichtige Aufrufe laufen mit `retry=False` und werden nie
+  automatisch wiederholt. Der sichtbare Login-Chrome startet nicht neu.
 - **Credits schonen.** Kostenpflichtig sind nur `feed/generate` und
   `feed/regenerate` (siehe docs/API.md). Tests immer mit `MUREKAPP_DRYRUN=1`
   — dann landen diese Aufrufe nur in `Mureka.dry_log`. Vor jedem echten
@@ -57,6 +61,12 @@ Dort gibt es keinen SingletonLock-Symlink; `browser._win_locked()` prüft
   Bestätigen (wxPython 4.2.5/macOS) und es passiert nichts. VoiceOver liest die
   Statusleiste nicht vor: `MainFrame.status()` sagt Meldungen zusätzlich
   an (`announce.py`); Fortschritt mit `speak=False`.
+- **Zweisprachig (Deutsch/Englisch):** jeder sichtbare Text auf Deutsch mit
+  `_()` aus `i18n.py` markieren und die englische Fassung in `lang_en.py`
+  eintragen (Schlüssel = deutscher Text samt `&` und `%s`). Prüfen:
+  `python3 -m murekapp.i18n --check`. Keine Logik, die übersetzte Texte
+  zerlegt (außer dem „ – “ in `KINDS`). Sprache: Datei → Sprache /
+  Language (auto = Systemsprache), gilt ab dem nächsten Start.
 - **Selbsttests spielen keinen Ton ab.** Kopfloser Chrome läuft mit
   `--mute-audio`; „Abspielen“ öffnet den System-Player — in Tests nicht
   auslösen.

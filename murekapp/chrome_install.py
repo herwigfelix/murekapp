@@ -15,6 +15,8 @@ from pathlib import Path
 
 import requests
 
+from .i18n import _
+
 CFT_JSON = ("https://googlechromelabs.github.io/chrome-for-testing/"
             "last-known-good-versions-with-downloads.json")
 
@@ -70,7 +72,7 @@ def install(progress=None) -> str:
     """Neueste stabile Version laden. progress(got, total) optional."""
     plat = platform_id()
     if not plat:
-        raise RuntimeError("Diese Plattform wird nicht unterstützt")
+        raise RuntimeError(_("Diese Plattform wird nicht unterstützt"))
     base = base_dir()
     j = requests.get(CFT_JSON, timeout=(20, 60)).json()
     stable = j["channels"]["Stable"]
@@ -115,7 +117,7 @@ def install(progress=None) -> str:
     shutil.rmtree(dest, ignore_errors=True)
     tmp.rename(dest)
     if exe_for(version) is None:
-        raise RuntimeError("Das Paket enthält keinen Browser")
+        raise RuntimeError(_("Das Paket enthält keinen Browser"))
     (base / "current").write_text(version)
     for d in base.iterdir():
         if d.name[:1].isdigit() and d.name != version and d.is_dir():

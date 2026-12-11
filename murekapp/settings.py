@@ -12,6 +12,7 @@ DEFAULTS = {
     "download_dir": str(Path.home() / "Music" / "murekapp"),
     "model": "",              # leer = Murekas Standardmodell
     "confirm_credits": False,  # vor jedem kostenpflichtigen Auftrag fragen
+    "language": "auto",        # "auto" (Systemsprache), "de" oder "en"
 }
 
 
