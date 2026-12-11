@@ -34,6 +34,12 @@ Bauen (Windows): `compile.cmd` (`zip` → `murekapp-<version>-win64.zip`,
 Dort gibt es keinen SingletonLock-Symlink; `browser._win_locked()` prüft
 `<profil>\lockfile`.
 
+Release-CI: `.github/workflows/release.yml` baut mit denselben Skripten
+macOS (arm64 + x86_64) und Windows. Tag `v<__version__>` pushen → GitHub-
+Release mit DMGs und ZIP; „Run workflow“ baut nur. Signieren/Notarisieren
+in der CI nur, wenn die Apple-Secrets im Repo gesetzt sind (Liste im
+Workflow-Kopf), sonst unsigniert.
+
 ## Regeln
 
 - **Chrome for Testing**, nicht Playwright-Chromium, nicht headless-shell

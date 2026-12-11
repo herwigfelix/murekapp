@@ -1,0 +1,166 @@
+# release.yml — murekapp für macOS (Apple Silicon + Intel) und Windows bauen.
+#
+#   Tag v<version> pushen  → bauen, Selbsttest, GitHub-Release mit DMGs + ZIP
+#   Actions → Run workflow → nur bauen (Dateien als Artefakte des Laufs)
+#
+# macOS wird signiert und notarisiert, wenn diese Repository-Secrets gesetzt
+# sind (sonst unsigniertes DMG — Gatekeeper warnt dann beim Öffnen):
+#   MACOS_CERT_P12        Developer-ID-Application-Zertifikat (.p12), base64
+#   MACOS_CERT_PASSWORD   Passwort der .p12
+#   MACOS_SIGN_IDENTITY   z. B. "Developer ID Application: Name (TEAMID)"
+#   APPLE_API_KEY_P8      App-Store-Connect-API-Schlüssel (.p8), base64
+#   APPLE_API_KEY_ID      Schlüssel-ID
+#   APPLE_API_ISSUER_ID   Issuer-ID
+# Gebaut wird mit denselben Skripten wie lokal (compile.sh / compile.cmd).
+
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.13"
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Abhängigkeiten
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Version prüfen
+        id: ver
+        run: |
+          V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' murekapp/__init__.py)
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu __version__ $V"
+            exit 1
+          fi
+
+      - name: Bauen, Selbsttest, ggf. signieren + notarisieren
+        env:
+          PYTHON: python
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [ -n "$MACOS_CERT_P12" ] && [ -n "$APPLE_API_KEY_P8" ]; then
+            KC="$RUNNER_TEMP/build.keychain-db"
+            KCPW=$(uuidgen)
+            security create-keychain -p "$KCPW" "$KC"
+            security set-keychain-settings -lut 21600 "$KC"
+            security unlock-keychain -p "$KCPW" "$KC"
+            printf '%s' "$MACOS_CERT_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -P "$MACOS_CERT_PASSWORD" \
+              -A -t cert -f pkcs12 -k "$KC"
+            rm -f "$RUNNER_TEMP/cert.p12"
+            security set-key-partition-list -S apple-tool:,apple:,codesign: \
+              -s -k "$KCPW" "$KC" > /dev/null
+            security list-keychains -d user -s "$KC" \
+              $(security list-keychains -d user | tr -d '"')
+            printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$RUNNER_TEMP/AuthKey.p8"
+            {
+              echo "SIGN_IDENTITY=\"$MACOS_SIGN_IDENTITY\""
+              echo "API_KEY_P8=\"$RUNNER_TEMP/AuthKey.p8\""
+              echo "API_KEY_ID=\"$APPLE_API_KEY_ID\""
+              echo "API_ISSUER_ID=\"$APPLE_API_ISSUER_ID\""
+            } > compile.sh.dat
+            ./compile.sh --release
+          else
+            echo "::warning::Keine Signatur-Secrets — DMG bleibt unsigniert."
+            ./compile.sh --dmg
+          fi
+          mv "murekapp-${{ steps.ver.outputs.version }}-mac.dmg" \
+             "murekapp-${{ steps.ver.outputs.version }}-mac-${{ matrix.arch }}.dmg"
+
+      - name: Aufräumen
+        if: always()
+        run: |
+          rm -f compile.sh.dat "$RUNNER_TEMP/AuthKey.p8"
+          security delete-keychain "$RUNNER_TEMP/build.keychain-db" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: murekapp-mac-${{ matrix.arch }}
+          path: murekapp-*-mac-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Version prüfen
+        shell: bash
+        run: |
+          V=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' murekapp/__init__.py)
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$V" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu __version__ $V"
+            exit 1
+          fi
+
+      - name: Bauen, Selbsttest, ZIP
+        shell: cmd
+        env:
+          PYTHON: python
+        run: compile.cmd zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: murekapp-win64
+          path: murekapp-*-win64.zip
+          if-no-files-found: error
+
+  release:
+    name: GitHub-Release
+    if: github.ref_type == 'tag'
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l out
+          gh release create "$GITHUB_REF_NAME" out/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "murekapp ${GITHUB_REF_NAME#v}" \
+            --generate-notes
